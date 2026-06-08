@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cmake --version)",
+      "Bash(where cl.exe)",
+      "Bash(where cmake *)",
+      "Bash(systeminfo)",
+      "Bash(wmic path *)",
+      "Bash(where clang.exe)",
+      "Bash(where gcc.exe)",
+      "Bash(winget list *)",
+      "Bash(wsl --list --verbose)",
+      "Bash(wsl *)",
+      "Bash(ffmpeg -version)",
+      "Bash(ffmpeg -encoders)"
+    ]
+  }
+}
