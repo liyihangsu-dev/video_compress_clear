@@ -12,7 +12,23 @@
       "Bash(wsl --list --verbose)",
       "Bash(wsl *)",
       "Bash(ffmpeg -version)",
-      "Bash(ffmpeg -encoders)"
+      "Bash(ffmpeg -encoders)",
+      "Bash(ffprobe *)",
+      "Bash(python3 -c ' *)",
+      "Bash(python -c ' *)",
+      "Bash(python *)",
+      "Bash(pip install *)",
+      "Bash(pip list *)",
+      "Bash(curl -L -o \"C:/Users/libai/Desktop/video_compress_clear/models/yolov8n.onnx\" \"https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n.onnx\")",
+      "Bash(curl -I --connect-timeout 5 https://github.com)",
+      "Bash(curl -I --connect-timeout 5 https://huggingface.co)",
+      "Bash(curl -I --connect-timeout 5 https://modelscope.cn)",
+      "Bash(curl -I --connect-timeout 5 https://downloads.modelscope.cn)",
+      "Bash(pip uninstall *)",
+      "Bash(curl -I --connect-timeout 5 https://download.pytorch.org)",
+      "Bash(curl -I --connect-timeout 5 https://gitee.com)",
+      "Bash(curl -I --connect-timeout 5 https://img.gitee.com)",
+      "Bash(powershell *)"
     ]
   }
 }

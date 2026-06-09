@@ -41,6 +41,11 @@ public:
     const FastFrameFeatures& lastFastFeatures() const { return last_fast_; }
     const RoiAnalysisResult& lastRoi() const { return last_roi_; }
 
+    void setYoloModel(const std::string& model_xml_path,
+                      const std::string& device = "CPU",
+                      float conf_thresh = 0.25f,
+                      float nms_thresh = 0.45f);
+
 private:
     int inferFrameType(const TemporalQpDecision& temporal, uint64_t frame_id) const;
 

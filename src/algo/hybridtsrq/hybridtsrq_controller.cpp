@@ -32,6 +32,13 @@ void HybridTSRQController::configure(uint32_t stream_id,
     heavy_.configure(w, h, 64, config_.algo.heavy_analyze_interval);
 }
 
+void HybridTSRQController::setYoloModel(const std::string& model_xml_path,
+                                         const std::string& device,
+                                         float conf_thresh,
+                                         float nms_thresh) {
+    heavy_.setYoloModel(model_xml_path, device, conf_thresh, nms_thresh);
+}
+
 HybridTSRQDecision HybridTSRQController::decideFromYPlane(const uint8_t* y,
                                                          int width,
                                                          int height,

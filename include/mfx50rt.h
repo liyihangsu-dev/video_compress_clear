@@ -512,6 +512,12 @@ MFX50RT_API MFX50RT_Status MFX50RT_SetEventCallback(
     MFX50RT_Handle handle,
     MFX50RT_EventCallback cb,
     void* user_opaque);
+MFX50RT_API MFX50RT_Status MFX50RT_SetYoloModel(
+    MFX50RT_Handle handle,
+    const char* model_xml_path,
+    const char* device,
+    float conf_thresh,
+    float nms_thresh);
 
 #ifdef __cplusplus
 }

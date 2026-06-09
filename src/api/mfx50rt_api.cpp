@@ -403,6 +403,32 @@ MFX50RT_Status parse_json_config(const std::string& json, MFX50RT_Config* cfg) {
     if (json_int(runtime, "queue_depth_per_route", &i)) cfg->runtime.queue_depth_per_route = i;
     if (json_boolish(runtime, "async_mode", &i)) cfg->runtime.async_mode = i;
 
+    const std::string yolo_section = section_for(json, "yolo");
+    std::string yolo_model_path;
+    std::string yolo_device;
+    float yolo_conf = 0.25f;
+    float yolo_nms = 0.45f;
+    if (json_string(yolo_section, "model_xml", &yolo_model_path)) {
+        copy_cstr(cfg->algo.expert_options_json,
+                  sizeof(cfg->algo.expert_options_json),
+                  (yolo_section + cfg->algo.expert_options_json).c_str());
+    }
+    if (json_string(yolo_section, "device", &yolo_device)) {
+        copy_cstr(cfg->algo.expert_options_json,
+                  sizeof(cfg->algo.expert_options_json),
+                  (yolo_section + cfg->algo.expert_options_json).c_str());
+    }
+    if (json_float(yolo_section, "conf_thresh", &yolo_conf)) {
+        copy_cstr(cfg->algo.expert_options_json,
+                  sizeof(cfg->algo.expert_options_json),
+                  (yolo_section + cfg->algo.expert_options_json).c_str());
+    }
+    if (json_float(yolo_section, "nms_thresh", &yolo_nms)) {
+        copy_cstr(cfg->algo.expert_options_json,
+                  sizeof(cfg->algo.expert_options_json),
+                  (yolo_section + cfg->algo.expert_options_json).c_str());
+    }
+
     normalize_config(*cfg);
     return MFX50RT_OK;
 }
@@ -1138,6 +1164,26 @@ MFX50RT_Status MFX50RT_Create(const MFX50RT_Config* config,
                                     ctx->effective);
         ctx->routes.push_back(std::move(route));
     }
+
+    std::string yolo_model_path;
+    std::string yolo_device;
+    float yolo_conf = 0.25f;
+    float yolo_nms = 0.45f;
+    if (json_string(ctx->config.algo.expert_options_json, "yolo_model_xml", &yolo_model_path) ||
+        json_string(ctx->config.algo.expert_options_json, "model_xml", &yolo_model_path)) {
+        if (!yolo_model_path.empty()) {
+            json_string(ctx->config.algo.expert_options_json, "yolo_device", &yolo_device);
+            json_float(ctx->config.algo.expert_options_json, "yolo_conf_thresh", &yolo_conf);
+            json_float(ctx->config.algo.expert_options_json, "yolo_nms_thresh", &yolo_nms);
+            for (auto& route : ctx->routes) {
+                route->controller.setYoloModel(yolo_model_path,
+                                                yolo_device.empty() ? "CPU" : yolo_device,
+                                                yolo_conf,
+                                                yolo_nms);
+            }
+        }
+    }
+
     if (ctx->realtime_backend &&
         ctx->effective.effective_strategy == MFX50RT_STRATEGY_MBQP_CQP) {
         std::string error;
@@ -1460,6 +1506,21 @@ MFX50RT_Status MFX50RT_SetEventCallback(MFX50RT_Handle handle,
                    MFX50RT_STREAM_ALL,
                    MFX50RT_ERR_UNSUPPORTED,
                    ctx->effective.fallback_reason);
+    }
+    return MFX50RT_OK;
+}
+
+MFX50RT_Status MFX50RT_SetYoloModel(MFX50RT_Handle handle,
+                                    const char* model_xml_path,
+                                    const char* device,
+                                    float conf_thresh,
+                                    float nms_thresh) {
+    MFX50RT_Context* ctx = as_ctx(handle);
+    if (!ctx || !model_xml_path) return MFX50RT_ERR_INVALID_ARG;
+
+    const std::string dev = device ? device : "CPU";
+    for (auto& route : ctx->routes) {
+        route->controller.setYoloModel(model_xml_path, dev, conf_thresh, nms_thresh);
     }
     return MFX50RT_OK;
 }

@@ -30,6 +30,7 @@ set(MFX50RT_HYBRIDTSRQ_SOURCES
     src/api/mfx50rt_api.cpp
     src/algo/hybridtsrq/fast_analyzer.cpp
     src/algo/hybridtsrq/heavy_roi_analyzer.cpp
+    src/algo/hybridtsrq/yolo_detector.cpp
     src/algo/hybridtsrq/quality_guard.cpp
     src/algo/hybridtsrq/tuning_profile.cpp
     src/algo/hybridtsrq/temporal_qp_controller.cpp
@@ -104,7 +105,19 @@ find_library(VA_DRM_LIBRARY va-drm)
 if(NOT VA_LIBRARY OR NOT VA_DRM_LIBRARY)
     message(FATAL_ERROR "libva/libva-drm not found")
 endif()
+
+find_package(OpenVINO QUIET)
+if(NOT OpenVINO_FOUND)
+    find_library(OPENVINO_LIBRARY openvino)
+    if(OPENVINO_LIBRARY)
+        set(OpenVINO_FOUND TRUE)
+    endif()
+endif()
+
 target_link_libraries(mfx50rt PRIVATE ${VPL_LIBRARY} ${VA_LIBRARY} ${VA_DRM_LIBRARY})
+if(OpenVINO_FOUND)
+    target_link_libraries(mfx50rt PRIVATE OpenVINO::openvino)
+endif()
 
 add_library(mfx50_realtime SHARED
     mfx50_realtime.cpp

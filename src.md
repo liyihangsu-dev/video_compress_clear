@@ -1,7 +1,28 @@
 # B570 视频压缩 SDK 源码详解文档
 
-本文档对项目中每个关键源码文件的功能进行详细说明。
+<!-- 本文档对项目中每个关键源码文件的功能进行详细说明。  -->
+  <!-- 输入 H.264/H.265 压缩包（已经是码流）
+    → oneVPL B570 硬件解码 → NV12 Surface
+    → HybridTSRQ 算法层（这是项目自研的）
+        → FastAnalyzer 快速分析（亮度/边缘/运动）
+        → HeavyRoiAnalyzer 运动前景分析（车辆/车牌/标牌） 
+        → TemporalQpController 时域 QP（I/P/B 各用多少）
+        → SpatialQpController 空域 QP（MBQP map）
+        → QualityGuard SSIM 守护
+    → oneVPL B570 硬件编码（使用 MBQP map）
+    → 输出 HEVC 码流 -->
 
+<!-- H.264/H.265 码流
+→ oneVPL B570 硬件解码 → NV12 Surface
+
+→ HybridTSRQ 算法层
+    → FastAnalyzer 快速分析（亮度/边缘/运动）
+    → HeavyRoiAnalyzer 运动前景分析（车辆/车牌/标牌） ❌ 替换为 YOLO
+    → TemporalQpController 时域 QP（I/P/B）
+    → SpatialQpController 空域 QP（MBQP map）
+    → QualityGuard SSIM 守护
+→ oneVPL B570 硬件编码（使用 MBQP map）
+→ 输出 HEVC 码流 -->
 ---
 
 ## 1. API 层（对外接口）
@@ -670,4 +691,140 @@ oneVPL 编码回调（若启用 MBQP_CQP strategy）:
   → oneVPL 编码器使用 MBQP map 编码
   → hybrid_encode_control_event_callback() [接收结果]
   → DecisionTraceBuffer::updateEncodeControl()
+```
+
+---
+
+## 11. 示例脚本（examples/b570_fastpath）
+
+### `b570_policy_env.sh`
+
+这个脚本本身不执行实际任务，它只是一个"配置包"。每次跑转码之前，都需要先加载它，它会设置好所有算法参数，比如车牌用什么 QP 保护、路面用什么 QP 压缩、分析间隔多少帧等。就好像跑步之前先系好鞋带、调好呼吸。
+
+**导出的环境变量：**
+```bash
+MFX50RT_SAMPLE_HYBRIDTSRQ=1              # 启用 HybridTSRQ ROI
+MFX50RT_SAMPLE_HYBRIDTSRQ_ROI_ONLY=1     # 只用 ROI，不乱跳全局 QP
+MFX50RT_SAMPLE_HYBRIDTSRQ_DISABLE_FRAME_QP=1  # 禁用复杂逐帧自适应 QP
+MFX50RT_SAMPLE_HYBRIDTSRQ_HEAVY_INTERVAL=5     # 重分析每 5 帧
+MFX50RT_SAMPLE_MBQP_REUSE_INTERVAL=30          # MBQP 跨帧复用间隔
+MFX50RT_SAMPLE_ROI_ANALYZE_INTERVAL=30         # ROI 分析每 30 帧
+MFX50RT_SAMPLE_ROI_DELTA_QP=-4           # 普通 ROI delta QP
+MFX50RT_SAMPLE_PLATE_ROI_DELTA_QP=-12    # 车牌 ROI delta QP
+MFX50RT_SAMPLE_PLATE_ROI_MARGIN=24       # 车牌保护框扩边
+MFX50RT_SAMPLE_MBQP_SAFE_MAX=38          # 背景 QP 上限
+```
+
+其他脚本执行前都会先 `source` 这个文件，确保算法参数一致。
+
+---
+
+### `run_45_from_mp4_dir.sh` — 一键入口脚本
+
+这是一个**完整流程的一键入口**，你给它一堆 MP4 文件，它帮你把事情全部办完：
+
+```
+MP4 目录 (45 个 H.264 MP4)
+  → ffmpeg demux → AnnexB H.264
+  → run_45_from_h264_dir.sh (B570 45路编码)
+  → ffmpeg mux → HEVC MP4
+```
+
+**流程：**
+1. 找到目录里前 45 个 MP4 文件
+2. 用 `ffmpeg -bsf h264_mp4toannexb` 提取成 `.h264` 文件
+3. 调用 `run_45_from_h264_dir.sh` 执行 B570 转码
+4. 将输出的 `.h265` 用 ffmpeg 封装成 MP4
+
+---
+
+### `run_45_from_h264_dir.sh` — 直接用 H.264 文件跑 45 路
+
+如果你已经有处理好的 H.264 裸文件，不想再从 MP4 重新拆，就用这个。它直接拿 H.264 文件喂给 B570，转成 HEVC 输出。
+
+这个脚本会生成一个 `.par` 文件，里面写了每一路的输入输出路径和参数，然后一次性跑 45 路并发转码。
+
+**生成的每路参数：**
+```bash
+-hw -device /dev/dri/renderD129   # 硬件 + B570
+-i::h264 input.h264               # 输入 H.264
+-o::h265 output.h265              # 输出 HEVC
+-u veryfast                       # 编码速度 preset
+-async 2                          # 异步深度
+-MemType::video                   # 视频内存 surface
+-gpucopy::on                      # GPU 拷贝开启
+-cqp -qpi 36 -qpp 38 -qpb 48      # CQP 固定 QP
+-gop_size 300 -dist 4             # GOP300 + B帧距离4
+-AdaptiveI:on                     # 自适应 I 帧
+-extmbqp                          # 启用 MBQP
+```
+
+**可配置环境变量：** `QPI QPP QPB GOP_SIZE DIST DEVICE ROUTE_COUNT` 等。
+
+---
+
+### `run_45_from_manifest.sh` — 按内容精细化选 QP（最精确）
+
+这是**最正式**的验证脚本。它不是看时间戳，而是真的去分析视频内容。它读取一个 CSV 清单（manifest.csv），里面记录了每个视频的"亮度"和"边缘密度"。
+
+根据这两个值，它自己决定这个视频用哪个 QP 组合：
+
+```python
+def pick_profile(cid):
+    if 95 <= mean_y <= 108 and 0.15 <= edge <= 0.225:
+        return "day_guard_q34", 34, 36, 42   # 白天 Y 通道保护
+    if 95 <= mean_y <= 112 and edge > 0.25:
+        return "risk_q35", 35, 37, 43         # 高复杂度风险
+    return "base_q36b48", 36, 38, 48          # 普通夜晚场景
+```
+
+相当于给每个视频**量身定制**压缩策略，是整个算法效果最核心的决策逻辑。
+
+---
+
+### `run_45_daynight_from_mp4_dir.sh` — 按时间戳区分白天夜晚
+
+这个是按时间分策略的。它从文件名里提取出拍摄时间，判断是白天还是夜晚：
+
+```bash
+白天 06:00-18:59 → QPI/QPP/QPB 36/38/44   (保护质量)
+夜晚 19:00-05:59 → QPI/QPP/QPB 47/49/51   (激进压缩)
+```
+
+因为白天视频纹理清晰细节多，需要保护；夜晚视频本来就模糊，可以压得更狠。这个方案比内容分析简单，但效果也不错。
+
+---
+
+### `run_single_mp4.sh` — 单文件快速测试
+
+就是一个**最小化 demo**，你想验证某一路的效果，或者调参数，不用准备 45 个文件，直接喂一个 MP4，它输出一个压缩后的 MP4。相当于用最少的资源跑通整个流程。
+
+---
+
+## 脚本关系总览
+
+```
+一键入口（手里有 MP4）
+run_45_from_mp4_dir.sh
+    → ffmpeg demux → H.264
+    → run_45_from_h264_dir.sh → oneVPL 45路
+    → ffmpeg mux → HEVC MP4
+            ↓ 直接给 .h264
+直接跑 H.264 文件
+run_45_from_h264_dir.sh
+    → 生成 .par → oneVPL 45路
+            ↓ 有 manifest.csv + risk.csv
+最精确验证（按内容选 QP）
+run_45_from_manifest.sh
+    → Python 解析内容特征
+    → 按 mean_y/edge_density 选 QP profile
+            ↓ 有文件名时间戳
+按时间分策略
+run_45_daynight_from_mp4_dir.sh
+    → 解析 HHMMSS → 白天/夜晚
+            ↓ 单文件
+最小验证
+run_single_mp4.sh
+
+每个脚本内部都 source b570_policy_env.sh → 设置 HybridTSRQ 算法参数
 ```

@@ -79,6 +79,15 @@ void HeavyRoiAnalyzer::markOverload() {
     overload_extra_interval_ = std::min(20, overload_extra_interval_ + 2);
 }
 
+void HeavyRoiAnalyzer::setYoloModel(const std::string& model_xml_path,
+                                     const std::string& device,
+                                     float conf_thresh,
+                                     float nms_thresh) {
+    if (!model_xml_path.empty()) {
+        use_yolo_ = yolo_detector_.init(model_xml_path, device, conf_thresh, nms_thresh);
+    }
+}
+
 RoiAnalysisResult HeavyRoiAnalyzer::analyzeYPlane(const uint8_t* y,
                                                  int width,
                                                  int height,
@@ -109,6 +118,62 @@ RoiAnalysisResult HeavyRoiAnalyzer::analyzeNV12(const uint8_t* y,
         downsampleNV12Chroma(uv, uv_pitch, width, height);
         has_chroma_ = true;
     }
+
+    if (useYolo()) {
+        uint64_t current_frame_id = frame_id_;
+        if (yolo_cached_frame_id_ != current_frame_id ||
+            yolo_cached_boxes_.empty()) {
+            yolo_cached_boxes_ = yolo_detector_.detect(y, width, height, pitch);
+            yolo_cached_frame_id_ = current_frame_id;
+        }
+
+        for (const auto& b : yolo_cached_boxes_) {
+            int roi_type = yoloClassToRoiType(b.class_id);
+            if (roi_type < 0) continue;
+            if (out.objects.size() >= 64) break;
+
+            RoiBox box;
+            box.x = static_cast<int>(b.x);
+            box.y = static_cast<int>(b.y);
+            box.w = static_cast<int>(b.w);
+            box.h = static_cast<int>(b.h);
+            box.confidence = b.confidence;
+            box.type = roi_type;
+            out.objects.push_back(box);
+        }
+
+        if (!has_background_) {
+            bg_y_ = ds_y_;
+            prev_ds_y_ = ds_y_;
+            has_previous_frame_ = true;
+            has_background_ = true;
+            out.valid = true;
+            out.ctu_importance.assign(
+                static_cast<size_t>(out.ctu_cols) * out.ctu_rows, 64);
+            return out;
+        }
+
+        buildForegroundMask();
+        morphOpen();
+        buildCtuFeatures(out, width, height);
+        out.valid = true;
+
+        for (int yi = 0; yi < ds_h_; ++yi) {
+            for (int xi = 0; xi < ds_w_; ++xi) {
+                const size_t i = static_cast<size_t>(yi) * ds_w_ + xi;
+                const bool traffic_corridor = isTrafficCorridorPixel(xi, yi);
+                if (fg_mask_[i] == 0 || !traffic_corridor) {
+                    const int keep = traffic_corridor ? 15 : 7;
+                    bg_y_[i] = static_cast<uint8_t>(
+                        (static_cast<int>(bg_y_[i]) * keep + ds_y_[i]) / (keep + 1));
+                }
+            }
+        }
+        prev_ds_y_ = ds_y_;
+        has_previous_frame_ = true;
+        return out;
+    }
+
     if (!has_background_) {
         bg_y_ = ds_y_;
         prev_ds_y_ = ds_y_;
